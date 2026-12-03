@@ -2,13 +2,22 @@
 /* 香香村 V15.1｜客戶管理與錢包連動準備｜UTF-8｜錢包安全預覽 */
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
+let walletStop=null,walletRun=0;
+function clearV16Wallet(){++walletRun;walletStop?.();walletStop=null;}
+async function openV16Wallet(id){
+ clearV16Wallet();const seq=walletRun,user=auth?.currentUser;if(!user||!staff)return;
+ const root=$('crmWalletV16');if(!root)return;
+ try{const {walletPanel}=await import('./member-wallet-v16.js?v=1');if(seq!==walletRun||auth.currentUser?.uid!==user.uid)return;
+ walletStop=walletPanel(root,{uid:user.uid,customerId:id,token:()=>auth.currentUser?.uid===user.uid?user.getIdToken():null,legacy:[...root.parentElement.querySelectorAll('.walletLegacy')]});
+ }catch{}
+}
 const DEFAULT_CATS=[{id:'regular',name:'常客',active:true},{id:'vip',name:'VIP',active:true},{id:'stored',name:'儲值會員（尚未啟用）',active:true}];
 const META={source:'crm_source',service:'crm_service',firstVisit:'crm_firstVisit',contactPreference:'crm_contactPreference'};
 const money=n=>'NT$ '+Number(n||0).toLocaleString('zh-TW');
 let db,fire,auth,staff=null,owner=false,customers=[],chosen=null,config={categories:DEFAULT_CATS,fields:[]},ready=false;
 const css=`#xiangCRM{max-width:850px;margin:auto;padding:14px;color:#352e29;font-family:-apple-system,BlinkMacSystemFont,'Noto Sans TC',sans-serif}#xiangCRM *{box-sizing:border-box}#xiangCRM .xc{background:white;border:1px solid #e8dfd5;border-radius:18px;padding:18px;margin:12px 0}#xiangCRM button{border:0;border-radius:11px;padding:12px 16px;background:#3e332d;color:white;font-size:15px;cursor:pointer}#xiangCRM button.alt{background:#eee7df;color:#3e332d}#xiangCRM button:disabled{opacity:.55}#xiangCRM label{display:block;margin:13px 0 5px;font-size:13px;color:#6f6258}#xiangCRM input,#xiangCRM select,#xiangCRM textarea{display:block;width:100%;border:1px solid #d9cec4;border-radius:10px;padding:12px;background:white;font-size:16px}#xiangCRM .xr{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#xiangCRM .xr>*{flex:1}#xiangCRM .muted{color:#85796e;font-size:13px}#xiangCRM .item{display:block;width:100%;text-align:left;background:#f5f0e9;color:#382f29;margin:7px 0}#xiangCRM .big{font-size:23px;font-weight:700}#xiangCRM .warn{background:#fff7e8;border:1px solid #e7d0a5;padding:12px;border-radius:12px;font-size:13px}#xiangCRM [hidden]{display:none!important}`;
 function say(s){$('crmStatus').textContent=s}
-function view(id){for(const x of ['list','form','detail'])$('crm_'+x).hidden=x!==id}
+function view(id){if(id!=='detail')clearV16Wallet();for(const x of ['list','form','detail'])$('crm_'+x).hidden=x!==id}
 function option(value,name){const o=document.createElement('option');o.value=value;o.textContent=name;return o}
 function activeCats(){return config.categories.filter(c=>c.active!==false)}
 function renderCats(value='regular'){
@@ -74,7 +83,7 @@ async function save(){
  }catch(e){say('儲存失敗：'+e.message)}finally{btn.disabled=false}
 }
 async function openCustomer(id){
- const c=customers.find(x=>x.id===id);if(!c)return;chosen=c;view('detail');
+ const c=customers.find(x=>x.id===id);if(!c)return;chosen=c;view('detail');openV16Wallet(id);
  $('crmWho').textContent=c.name;$('crmInfo').textContent=`${catName(c.categoryId)}｜${c.phone||'無電話'}｜${c.line||'無 LINE'}`;
  $('crmBalance').textContent='尚未開放讀取錢包';$('crmHistory').textContent='正式交易功能尚未啟用';
  $('crmTopup').value='';$('crmGift').value='';$('crmAmount').value='';calculate();
@@ -109,6 +118,7 @@ async function setup(){
   const app=a.getApps().length?a.getApp():a.initializeApp(window.XIANG_FIREBASE_CONFIG);
   fire=f;db=f.getFirestore(app);auth=au.getAuth(app);
   au.onAuthStateChanged(auth,async user=>{
+   clearV16Wallet();
    if(!user){$('crmContent').hidden=true;say('請先使用首頁右上角登入員工帳號');return}
    try{
     const s=await f.getDoc(f.doc(db,'staff',user.uid));if(!s.exists()||s.data().active!==true)throw Error('沒有員工權限');
@@ -126,10 +136,10 @@ function init(){
  <div id="crmContent" hidden>
  <section id="crm_list" class="xc"><div class="xr"><strong id="crmCount">客戶管理</strong><button id="crmAdd">＋ 新增客戶</button></div><label>搜尋姓名、電話、LINE、分類</label><input id="crmSearch" placeholder="搜尋客戶"><label>會員分類</label><select id="crmFilter"></select><div id="crmRows"></div></section>
  <section id="crm_form" class="xc" hidden><h3 id="crmFormTitle">新增客戶</h3><label>姓名 *</label><input id="crm_name" maxlength="80"><label>電話</label><input id="crm_phone" maxlength="30"><label>LINE</label><input id="crm_line" maxlength="100"><label>生日</label><input id="crm_birthday" type="date"><label>會員分類</label><select id="crmCategory"></select><label>客戶來源</label><input id="crm_source" placeholder="例如：IG、朋友介紹"><label>偏好服務</label><input id="crm_service" placeholder="例如：美甲、美睫"><label>首次到店日期</label><input id="crm_firstVisit" type="date"><label>偏好聯繫方式</label><input id="crm_contactPreference" placeholder="例如：LINE"><div id="crmExtras"></div><label>備註</label><textarea id="crm_notes" rows="3" maxlength="3000"></textarea><div class="xr"><button class="alt" id="crmCancel">取消</button><button id="crmSave">儲存客戶</button></div></section>
- <section id="crm_detail" hidden><div class="xc"><button class="alt" id="crmReturn">← 返回客戶列表</button><h3 id="crmWho"></h3><p class="muted" id="crmInfo"></p><button id="crmEdit">編輯客戶資料</button><p class="muted">會員錢包餘額</p><div id="crmBalance" class="big">尚未讀取</div></div>
- <div class="xc"><h3>儲值規劃</h3><div class="warn">正式儲值尚未啟用。以下金額只供試算，不會寫入帳務。</div><label>預計儲值本金</label><input id="crmTopup" type="number" min="0" step="1" placeholder="例如 3000"><label>預計贈送金</label><input id="crmGift" type="number" min="0" step="1" placeholder="例如 300"><p id="crmTopupResult" class="big"></p><button disabled>確認儲值（尚未啟用）</button></div>
- <div class="xc"><h3>消費扣款｜先扣贈送金</h3><label>本次消費金額</label><input id="crmAmount" type="number" min="1" step="1" placeholder="例如 800"><p id="crmDebitResult" class="warn"></p><button disabled>確認扣款（尚未啟用）</button></div>
- <div class="xc"><h3>交易紀錄</h3><p id="crmHistory" class="muted">尚未啟用</p></div></section></div>`;
+ <section id="crm_detail" hidden><div class="xc"><button class="alt" id="crmReturn">← 返回客戶列表</button><h3 id="crmWho"></h3><p class="muted" id="crmInfo"></p><button id="crmEdit">編輯客戶資料</button><div class="walletLegacy"><p class="muted">會員錢包餘額</p><div id="crmBalance" class="big">尚未讀取</div></div></div>
+ <div id="crmWalletV16"></div><div class="xc walletLegacy"><h3>儲值規劃</h3><div class="warn">正式儲值尚未啟用。以下金額只供試算，不會寫入帳務。</div><label>預計儲值本金</label><input id="crmTopup" type="number" min="0" step="1" placeholder="例如 3000"><label>預計贈送金</label><input id="crmGift" type="number" min="0" step="1" placeholder="例如 300"><p id="crmTopupResult" class="big"></p><button disabled>確認儲值（尚未啟用）</button></div>
+ <div class="xc walletLegacy"><h3>消費扣款｜先扣贈送金</h3><label>本次消費金額</label><input id="crmAmount" type="number" min="1" step="1" placeholder="例如 800"><p id="crmDebitResult" class="warn"></p><button disabled>確認扣款（尚未啟用）</button></div>
+ <div class="xc walletLegacy"><h3>交易紀錄</h3><p id="crmHistory" class="muted">尚未啟用</p></div></section></div>`;
  app.after(panel);
  const btn=document.createElement('button');btn.className='navbtn';btn.type='button';btn.textContent='♙ 客戶／會員管理';nav.append(btn);
  function close(){panel.hidden=true;app.hidden=false;if(bar)bar.hidden=false;btn.classList.remove('active');window.scrollTo(0,0)}

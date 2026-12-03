@@ -1,0 +1,19 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>香香村｜儲值角色預覽</title><style>
+body{font:16px system-ui;margin:20px auto;padding:0 14px;max-width:560px;background:#faf7f3;color:#332820} label{display:block;margin:12px 0} button,input,select{font:inherit;padding:9px} [hidden]{display:none!important}.xc,form{background:#fff;border-radius:12px;padding:14px}
+</style><h1>香香村｜儲值角色預覽</h1><p>只用獨立測試專案的帳號和假會員，不連正式 Firebase。</p>
+<form id="login"><label>測試電郵<input id="email" type="email" required></label><label>測試密碼<input id="password" type="password" required></label><button>登入測試專案</button></form><button id="logout" hidden>登出測試帳號</button>
+<p id="gate" role="status"></p><div id="memberbox" hidden><label>假會員 ID<input id="member" required maxlength="128"></label><button id="load">開啟測試會員</button></div><p id="fallback" hidden>只有預覽後端確認啟用、且測試帳號有權限時才會出現操作介面。</p><div id="target"></div>
+<script src="./wallet-test-config.js"></script><script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js';
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js';
+import {walletPanel} from './member-wallet-v16.js';
+const $=s=>document.getElementById(s),cfg=window.XIANG_WALLET_TEST_CONFIG;
+if(cfg?.projectId!=='xiang-beauty-wallet-test'){$('login').hidden=true;$('gate').textContent='測試專案設定不符，不能使用';throw Error('Test project required')}
+const auth=getAuth(initializeApp(cfg,'xiang-wallet-staff-preview'));
+let stop;
+onAuthStateChanged(auth,user=>{stop?.();stop=null;$('login').hidden=!!user;$('logout').hidden=!user;$('memberbox').hidden=!user;$('fallback').hidden=true;});
+$('login').onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);$('gate').textContent='已登入測試專案'}catch{$('gate').textContent='測試帳號登入未完成'}finally{$('password').value=''}};
+$('logout').onclick=()=>signOut(auth);
+$('load').onclick=()=>{let user=auth.currentUser,id=$('member').value.trim();if(!user||!/^[A-Za-z0-9_-]{1,128}$/.test(id))return;
+stop?.();$('fallback').hidden=false;stop=walletPanel($('target'),{uid:user.uid,customerId:id,token:()=>auth.currentUser?.uid===user.uid?user.getIdToken():null,legacy:[$('fallback')]})};
+</script>

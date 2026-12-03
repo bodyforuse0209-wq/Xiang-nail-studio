@@ -1,0 +1,1 @@
+{"name":"xiang-wallet-release","private":true,"type":"module","scripts":{"test":"node --test tests/wallet.test.mjs"},"dependencies":{"firebase-admin":"^13.10.0"}}

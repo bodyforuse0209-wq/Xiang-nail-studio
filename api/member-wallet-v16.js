@@ -163,27 +163,72 @@ export const walletHandler=services=>async (req,res)=>{
   }
 };
 
-import {getApp,initializeApp,cert} from 'firebase-admin/app';
+import {initializeApp,getApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
-import {getFirestore,FieldValue} from 'firebase-admin/firestore';
+import {Firestore,FieldValue} from '@google-cloud/firestore';
+import {GoogleAuth,IdentityPoolClient} from 'google-auth-library';
+import {getVercelOidcToken} from '@vercel/oidc';
 
-const TEST_PROJECT='xiang-beauty-wallet-test';
-let state;
-function services(){
-  if(state)return state;
-  const e=process.env, mode=e.XIANG_WALLET_MODE, project=e.XIANG_WALLET_PROJECT, ownerUid=e.XIANG_WALLET_OWNER_UID;
-  if(e.XIANG_WALLET_ENABLED!=='1'||!project||!ownerUid||
-     (mode==='test'?project!==TEST_PROJECT:mode!=='production'||e.VERCEL_ENV!=='production'||
-       !e.XIANG_WALLET_PRODUCTION_PROJECT||project!==e.XIANG_WALLET_PRODUCTION_PROJECT||project===TEST_PROJECT))
-    throw new WalletError(503,'會員錢包尚未啟用');
-  let credential;
-  try{
-    const keys=JSON.parse(e.XIANG_WALLET_SERVICE_ACCOUNT_JSON||'null');
-    if(!keys||keys.project_id!==project)throw Error('invalid account');
-    credential=cert(keys);
-  }catch{throw new WalletError(503,'會員錢包尚未設定或專案不符');}
-  let app;try{app=getApp('xiang-wallet-v16')}catch{app=initializeApp({projectId:project,credential},'xiang-wallet-v16')}
-  const auth=getAuth(app),db=getFirestore(app);
-  return state={auth,wallet:createWallet({db,ownerUid,serverTimestamp:()=>FieldValue.serverTimestamp()})};
+const PROJECT='xiang-beauty-wallet-test';
+const PROJECT_NUMBER='846049936663';
+const BRANCH='wallet-v16-staff-preview';
+const POOL='xiang-wallet-preview';
+const PROVIDER='vercel-preview';
+const SA='xiang-wallet-preview@xiang-beauty-wallet-test.iam.gserviceaccount.com';
+const SCOPE='https://www.googleapis.com/auth/cloud-platform';
+
+export function assertKeylessPreview(e){
+  if(e.VERCEL_ENV!=='preview'||e.VERCEL_GIT_COMMIT_REF!==BRANCH||
+     e.XIANG_WALLET_MODE!=='keyless-test'||e.XIANG_WALLET_ENABLED!=='1'||
+     e.XIANG_WALLET_PROJECT!==PROJECT||
+     !/^[A-Za-z0-9_-]{12,128}$/.test(e.XIANG_WALLET_OWNER_UID??'')||
+     e.FIRESTORE_EMULATOR_HOST||e.FIREBASE_AUTH_EMULATOR_HOST||
+     !String(e.XIANG_WALLET_TEST_MEMBER_IDS??'').split(',').every(x=>/^wallet-qa-[A-Za-z0-9_-]{1,64}$/.test(x)))
+    throw new WalletError(503,'獨立測試帳本尚未啟用');
 }
-export default walletHandler(services);
+
+export function makeKeylessPreview(options={}){
+  const {env=process.env, tokenSupplier=getVercelOidcToken} = options;
+  let current;
+  return ()=>{
+    assertKeylessPreview(env);
+    if(current)return current;
+    const external=new IdentityPoolClient({
+      audience:'//iam.googleapis.com/projects/'+PROJECT_NUMBER+'/locations/global/workloadIdentityPools/'+POOL+'/providers/'+PROVIDER,
+      subject_token_type:'urn:ietf:params:oauth:token-type:jwt',
+      token_url:'https://sts.googleapis.com/v1/token',
+      service_account_impersonation_url:'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+SA+':generateAccessToken',
+      scopes:[SCOPE],
+      subject_token_supplier:{getSubjectToken:async()=>{
+        const token=await tokenSupplier();
+        if(typeof token!=='string'||!token)throw Error('No Vercel runtime identity');
+        return token;
+      }}
+    });
+    external.scopes=[SCOPE];
+    const auth=new GoogleAuth({projectId:PROJECT,authClient:external,scopes:[SCOPE]});
+    const db=new Firestore({projectId:PROJECT,auth,preferRest:true});
+    const credential={async getAccessToken(){
+      const {token}=await external.getAccessToken();
+      if(!token)throw Error('No scoped Google access token');
+      const expires=Number(external.credentials.expiry_date)||0;
+      const ttl=Math.max(1,Math.floor((expires-Date.now())/1000));
+      return {access_token:token,expires_in:ttl};
+    }};
+    let app;try{app=getApp('xiang-wallet-keyless-test')}catch{
+      app=initializeApp({projectId:PROJECT,credential},'xiang-wallet-keyless-test');
+    }
+    const baseWallet=createWallet({
+      db, ownerUid:env.XIANG_WALLET_OWNER_UID, serverTimestamp:()=>FieldValue.serverTimestamp()
+    });
+    const allow=new Set(env.XIANG_WALLET_TEST_MEMBER_IDS.split(','));
+    const requireFixture=id=>{if(!allow.has(id))throw new WalletError(403,'預覽只允許已指定的假會員');};
+    current={auth:getAuth(app),wallet:{
+      read(uid,id){requireFixture(id);return baseWallet.read(uid,id);},
+      mutate(uid,data){requireFixture(data?.customerId);return baseWallet.mutate(uid,data);}
+    }};
+    return current;
+  };
+}
+
+export default walletHandler(makeKeylessPreview());

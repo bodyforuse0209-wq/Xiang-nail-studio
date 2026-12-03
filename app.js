@@ -1,3 +1,4 @@
+import {buildReportCsv,reportView} from './reports-export.js?v=1';
 /* 香香村美甲雲端管理 V10 - 完整修正版 */
 const $=id=>document.getElementById(id),all=s=>[...document.querySelectorAll(s)];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1327,36 +1328,25 @@ a.remove();
 setTimeout(()=>URL.revokeObjectURL(u),2000);
 }
 
-function exportCsv(){
-let h=[
-'日期','美甲師','客戶','類別','區域',
-'服務','造型明細','原價','折讓',
-'實收','付款方式','狀態','備註'
-];
-
-let rows=filtered().map(x=>[
-x.date,
-x.artist,
-x.client,
-x.gender,
-x.areas,
-x.service,
-x.design,
-x.original,
-x.discount,
-x.amount,
-x.payment,
-x.status,
-x.note
-]);
-
-download(
-'香香村_V10_營業紀錄_'+DAY()+'.csv',
-'\ufeff'+[h,...rows]
-.map(r=>r.map(safeCsvCell).join(','))
-.join('\r\n'),
-'text/csv;charset=utf-8'
-);
+function exportCsv(options={}){
+const owner=demo?mode==='owner':profile?.role==='owner'&&profile?.active===true&&actor?.uid===window.XIANG_OWNER_UID;
+const uid=actor?.uid||(demo?(mode==='owner'?'demo_owner':'demo_staff'):'');
+if(!demo&&(!profile||profile.active!==true||!uid))return notify('請先登入授權人員帳號',true);
+const personal=options.uid||'';
+if(personal&&!owner&&personal!==uid)return notify('只能匯出自己的個人業績',true);
+const pickedDay=$('filterDay')?.value||'';
+const pickedMonth=$('filterMonth')?.value||'';
+const month=options.month||(options.fullMonth?(pickedMonth||DAY().slice(0,7)):(pickedDay?pickedDay.slice(0,7):pickedMonth));
+const reportRows=personal?records.filter(r=>r.artistUid===personal):
+ options.fullMonth?records:filtered();
+const selectedName=$('filterArtist')?.selectedOptions?.[0]?.textContent?.trim()||'';
+const filterStatus=$('filterStatus')?.value||'all';
+const scope=personal?'個人月報':
+ options.fullMonth?(owner?'全店完整月報':'個人完整月報'):
+ ['目前篩選明細',pickedDay,selectedName,filterStatus==='all'?'所有收款狀態':filterStatus].filter(Boolean).join('／');
+const name=personal||!owner?'個人業績':options.fullMonth?'全店月報':'業績明細';
+download('香香村_'+name+'_'+(month||'全部月份')+(demo?'_展示':'')+'.csv',
+ buildReportCsv(reportRows,{owner,uid,month,scope,demo}),'text/csv;charset=utf-8');
 }
 
 function exportJson(){
@@ -1910,6 +1900,7 @@ return removeReport(b.dataset.deletereport);
 }
 
 if(b.id==='exportCsv')return exportCsv();
+if(b.id==='exportMonthCsv')return exportCsv({fullMonth:true});
 if(b.id==='exportJson')return exportJson();
 if(b.id==='copyDaily')return copyDaily();
 
@@ -2701,14 +2692,11 @@ start();
   }
 
   function commissionOf(record) {
-    const amount = n(record.amount);
-    const rate = rateOf(record);
-
-    return Math.round(amount * rate / 100);
+    return reportView(record).commission ?? 0;
   }
 
   function storeOf(record) {
-    return n(record.amount) - commissionOf(record);
+    return reportView(record).company ?? 0;
   }
 
   function syncCommissionInputs() {
@@ -2864,6 +2852,7 @@ start();
     originalRenderDashboard();
 
     const rows = filtered();
+    const owner=demo?mode==='owner':profile?.role==='owner'&&profile?.active===true&&actor?.uid===window.XIANG_OWNER_UID;
     const paid = rows.filter(
       item => item.status === '已結帳'
     );
@@ -2889,10 +2878,12 @@ start();
           <strong>${fmt(totalCommission)}</strong>
         </div>
 
-        <div class="metric">
-          <span>店家分潤總計</span>
+        ${owner?`<div class="metric">
+          <span>公司分成總計（未扣成本）</span>
           <strong>${fmt(totalStore)}</strong>
-        </div>
+        </div>`:''}
+        ${paid.some(r=>{const x=reportView(r);return x.review||x.estimate})?
+          '<p class="hint" style="grid-column:1 / -1">有舊單試算或需核對，請查看 CSV 的計算依據。</p>':''}
         `
       );
     }
@@ -2958,17 +2949,13 @@ start();
           const amountCell = tr.children[3];
 
           if (amountCell) {
+            const view=reportView(record);
             amountCell.innerHTML = `
-              <strong>${fmt(record.amount)}</strong>
-
-              <div class="small">
-                抽成 ${rateOf(record)}%
-                · ${fmt(commissionOf(record))}
-              </div>
-
-              <div class="small">
-                店家 ${fmt(storeOf(record))}
-              </div>
+              <strong>${view.amount===null?'待核對':fmt(view.amount)}</strong>
+              <div class="small">${view.paid?
+                (view.commission===null?'抽成待核對':`員工抽成${view.rate===null?'':(' '+view.rate+'%')} · ${fmt(view.commission)}${view.estimate?'（試算）':''}`):
+                '未列入實收及分成'}</div>
+              ${owner&&view.paid&&view.company!==null?`<div class="small">公司分成 ${fmt(view.company)}</div>`:''}
             `;
           }
 
@@ -2983,54 +2970,6 @@ start();
         }
       );
     }
-  };
-
-  // 6. CSV 加入抽成明細
-  const originalExportCsv = exportCsv;
-
-  exportCsv = function() {
-    const rows = filtered();
-
-    const headers = [
-      '日期',
-      '美甲師',
-      '客戶',
-      '服務項目',
-      '實收金額',
-      '抽成比例%',
-      '抽成金額',
-      '店家分潤',
-      '收款狀態',
-      '月結算鎖定'
-    ];
-
-    const data = rows.map(item => [
-      item.date || '',
-      item.artist || '',
-      item.client || '',
-      item.service || '',
-      n(item.amount),
-      rateOf(item),
-      commissionOf(item),
-      storeOf(item),
-      item.status || '',
-      item.settlementLocked === true
-        ? '已鎖定'
-        : '未鎖定'
-    ]);
-
-    const csv = '\ufeff' +
-      [headers, ...data]
-        .map(row =>
-          row.map(safeCsvCell).join(',')
-        )
-        .join('\r\n');
-
-    download(
-      '香香村_員工抽成業績_' + DAY() + '.csv',
-      csv,
-      'text/csv;charset=utf-8'
-    );
   };
 
   // 7. 監聽金額及比例變化
@@ -3079,10 +3018,8 @@ start();
   }
 
   function getCommission(record) {
-    return Math.round(
-      (Number(record.amount) || 0) *
-      getRate(record) / 100
-    );
+    const saved=reportView(record).commission;
+    return record.status==='已結帳'?saved:Math.round((Number(record.amount)||0)*getRate(record)/100);
   }
 
   // 修復程式自動填入成交金額時，
@@ -3221,9 +3158,7 @@ start();
       r => r.status === '已結帳'
     );
 
-    const pending = rr.filter(
-      r => r.status !== '已結帳'
-    );
+    const pending = rr.filter(r => r.status === '待結帳');
 
     const revenue = paid.reduce(
       (sum, r) => sum + (Number(r.amount) || 0),
@@ -3240,6 +3175,11 @@ start();
       0
     );
 
+    const owner=demo?mode==='owner':profile?.role==='owner'&&profile?.active===true&&actor?.uid===window.XIANG_OWNER_UID;
+    const views=paid.map(reportView);
+    const company=views.reduce((sum,r)=>sum+(r.company??0),0);
+    const unresolved=views.filter(r=>r.commission===null).length;
+    const historic=views.filter(r=>r.estimate).length;
     const body = `
       <div style="padding:4px 0 20px">
 
@@ -3286,6 +3226,9 @@ start();
           </div>
         </div>
 
+        <div class="actionrow"><button type="button" class="button outline" id="v103Export">匯出這位員工的月報 CSV</button></div>
+        ${owner?`<div class="metric" style="margin:12px 0"><span>公司分成（未扣成本）</span><strong>${money(company)}</strong></div>`:''}
+        ${unresolved||historic?`<p class="hint">舊單試算 ${historic} 筆；抽成未列 ${unresolved} 筆。請看 CSV 計算依據。</p>`:''}
         <div class="softtitle">
           每日逐筆業績
         </div>
@@ -3457,6 +3400,10 @@ start();
   };
 
   document.addEventListener('click', event => {
+    if(event.target.closest('#v103Export')){
+      if(selectedUid&&canView(selectedUid))exportCsv({uid:selectedUid,month:selectedMonth||DAY().slice(0,7)});
+      return;
+    }
     const button = event.target.closest(
       '[data-personal-uid]'
     );

@@ -415,8 +415,11 @@ placeholder="其他情況"></textarea>
 <div id="artistStats" class="miniStats"></div>
 
 <div class="actionrow">
+<button class="button primary" id="exportMonthCsv" type="button">
+匯出完整月報 CSV
+</button>
 <button class="button outline" id="exportCsv" type="button">
-匯出 CSV
+匯出篩選明細 CSV
 </button>
 <button class="button outline" id="exportJson" type="button">
 備份 JSON
@@ -426,6 +429,7 @@ placeholder="其他情況"></textarea>
 </button>
 </div>
 
+<p class="hint">完整月報使用上方月份，沒選則用本月。要依日期、員工或收款狀態匯出，請用「篩選明細」。待收不列入實收或抽成。</p>
 <div class="tableScroll">
 <table class="recordTable">
 <thead>
@@ -573,7 +577,7 @@ style="margin-top:12px"></div>
 </div>
 
 <script src="./firebase-config.js"></script>
-<script type="module" src="./app.js?v=16"></script>
+<script type="module" src="./app.js?v=16.1"></script>
 
 <!-- 抽成即時計算 -->
 <script>

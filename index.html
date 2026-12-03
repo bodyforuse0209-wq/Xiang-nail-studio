@@ -7,8 +7,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0d11">
 <meta name="description" content="香香村美妍製造所｜智慧估價、雲端業績、員工抽成管理">
-<title>XIANG BEAUTY｜美甲雲端管理 V10.1</title>
-<link rel="stylesheet" href="./styles.css">
+<title>XIANG BEAUTY｜美甲雲端管理 V16</title>
+<link rel="stylesheet" href="./styles.css?v=16">
 <link rel="stylesheet" href="./theme-premium.css">
 </head>
 
@@ -20,7 +20,7 @@
 <div class="brand-top">香香村美妍製造所 · XIANG BEAUTY STUDIO</div>
 <div class="brand-title">
 NAIL <i>ATELIER</i>
-<span class="edition">V10.1</span>
+<span class="edition">V16</span>
 </div>
 <div class="brand-desc">
 SMART QUOTE · CLOUD REPORT · COMMISSION
@@ -98,7 +98,7 @@ autocomplete="current-password" required>
 <span class="pill">ONE BILL</span>
 </div>
 <p class="hint">
-手足各自挑選底款與造型，同一位客人合併一張報價單。
+手部、足部可各自選擇。同一部位的保養也可以加光療；只做美睫或除毛時，可把手足都關掉。
 </p>
 <div class="togglegrid" id="areaMode"></div>
 <div id="styleArea"></div>
@@ -168,7 +168,39 @@ inputmode="numeric" min="0" placeholder="未指定">
 </div>
 </div>
 
-<div class="summary" id="quoteSummary"></div>
+<section class="zone preset-zone" id="v16-presets" aria-labelledby="preset-title">
+ <div class="zonetitle"><strong id="preset-title">常用美睫／除毛</strong><span class="pill">僅此瀏覽器</span></div>
+ <div id="preset-shortcuts"></div>
+ <details id="preset-manage" class="accordion">
+  <summary>管理常用項目</summary>
+  <div class="preset-editor">
+   <label>帶入舊價目（待確認）
+    <select id="preset-suggestions"></select>
+   </label>
+   <p class="hint">舊除毛金額是當時的優惠價。確認並儲存後，才會出現在快捷項目。</p>
+   <label>編輯已儲存的項目
+    <select id="preset-saved"></select>
+   </label>
+   <form id="preset-form" class="fields">
+    <strong id="preset-mode">新增常用項目</strong>
+    <div class="splitgrid">
+     <label>類別<select name="presetCategory"><option value="lash">美睫</option><option value="wax">除毛</option></select></label>
+     <label>服務名稱<input name="presetName" required maxlength="80" placeholder="例如：日式單根 100 根"></label>
+     <label>金額 NT$<input type="number" name="presetPrice" min="0" max="10000000" step="1" inputmode="numeric" required placeholder="可填 0"></label>
+     <label>預設抽成 %<input type="number" name="presetRate" min="0" max="100" step=".01" inputmode="decimal" placeholder="留空沿用原預設 40%"></label>
+    </div>
+    <div class="actionrow">
+     <button class="button primary" type="submit" value="save">存成常用</button>
+     <button class="button outline" type="submit" value="add">儲存並加入本單</button>
+     <button class="button text" type="button" id="preset-new">清空欄位</button>
+     <button class="button text" type="button" id="preset-remove" hidden>移出常用</button>
+    </div>
+   </form>
+  </div>
+ </details>
+</section>
+
+<div id="v16-services"></div><div class="summary" id="quoteSummary"></div><div id="v16-split"></div>
 <div class="actionrow">
 <button class="button primary" id="previewBill" type="button">
 預覽客人估價單
@@ -236,6 +268,7 @@ inputmode="numeric" min="0" placeholder="未指定">
 <option value="hand">手部</option>
 <option value="foot">足部</option>
 <option value="both">手＋足</option>
+<option value="none">非手足（美睫／除毛）</option>
 </select>
 </label>
 <label>
@@ -540,7 +573,7 @@ style="margin-top:12px"></div>
 </div>
 
 <script src="./firebase-config.js"></script>
-<script type="module" src="./app.js"></script>
+<script type="module" src="./app.js?v=16"></script>
 
 <!-- 抽成即時計算 -->
 <script>

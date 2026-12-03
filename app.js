@@ -1,4 +1,3 @@
-
 /* 香香村美甲雲端管理 V10 - 完整修正版 */
 const $=id=>document.getElementById(id),all=s=>[...document.querySelectorAll(s)];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -123,6 +122,8 @@ fingers:{}
 const emptyQuote=()=>({
 gender:'men',
 mode:'hand',
+ split:{},
+ extraServices:[],
 style:'clean',
 hand:emptyZone(),
 foot:emptyZone(),
@@ -162,12 +163,40 @@ notify.timer=setTimeout(
 }
 
 function areaKeys(){
-return q.mode==='both'?['hand','foot']:[q.mode];
+return q.mode==='both'?['hand','foot']:q.mode==='none'?[]:[q.mode];
 }
+
+for(const gender of Object.keys(BASE))for(const zone of ['hand','foot']){
+  BASE[gender][zone].push(['deepCare',locPre(zone)+'深層保養',zone==='foot'?1300:600,'care']);
+}
+function locPre(zone){return zone==='hand'?'手部':'足部'}
 
 function rowFor(z){
 return BASE[q.gender][z].find(x=>x[0]===q[z].base)
 ||BASE[q.gender][z][0];
+}
+
+function careGel(z){
+  if(rowFor(z)[3]!=='care')return null;
+  return BASE[q.gender][z].find(x=>x[0]===q[z].careGel&&x[3]==='gel')||null;
+}
+
+function careGelPrice(z,row){
+  return unitPrice(z,'base',row[0],row[2])+(q.gender==='men'?STYLE.find(s=>s.id===q.style).premium:0);
+}
+
+function careGelControls(z){
+  if(rowFor(z)[3]!=='care')return '';
+  const selected=careGel(z);
+  return `<div class="fields" style="margin-top:12px">
+   <label>${loc(z)}｜加購光療（可不選）
+    <select data-care-gel="${z}" aria-label="${loc(z)}加購光療">
+     <option value="">不加購，只做保養</option>
+     ${BASE[q.gender][z].filter(x=>x[3]==='gel').map(x=>`<option value="${x[0]}" ${selected?.[0]===x[0]?'selected':''}>${esc(x[1])} · ${fmt(careGelPrice(z,x))}</option>`).join('')}
+    </select>
+   </label>
+   <p class="hint" style="margin:0">${selected?'保養與光療分開列價，同部位保養組合優惠自動折 NT$200。':'選一款就會加在原本的保養上，不會更換保養。'}</p>
+  </div>`;
 }
 
 function keyFor(z,cat,id){
@@ -186,7 +215,7 @@ return q.gender==='men'&&rowFor(z)[3]!=='care'
 
 function basePrice(z){
 const b=rowFor(z);
-return unitPrice(z,'base',b[0],b[2])+premium(z);
+return (b[0]==='deepCare'?v16Deep(z,b[2]):unitPrice(z,'base',b[0],b[2]))+premium(z);
 }
 
 function findAdd(id){
@@ -194,10 +223,10 @@ return GROUP[q.gender].flatMap(g=>g[1]).find(x=>x[0]===id);
 }
 
 function validAdd(z,row){
-let kind=rowFor(z)[3];
-if(kind==='care')return false;
-if(row[0]==='cat1'&&q[z].base==='cat')return false;
-if(row[0]==='mirror1'&&q[z].base==='mirror')return false;
+const base=careGel(z)||rowFor(z);
+if(base[3]==='care')return false;
+if(row[0]==='cat1'&&base[0]==='cat')return false;
+if(row[0]==='mirror1'&&base[0]==='mirror')return false;
 return true;
 }
 
@@ -213,7 +242,11 @@ name:b[1],
 amount:basePrice(z)
 });
 
-if(b[3]!=='care'){
+const addOnGel=careGel(z);
+if(addOnGel){
+out.push({zone:z,name:'加購光療｜'+addOnGel[1],amount:careGelPrice(z,addOnGel)});
+}
+if(b[3]!=='care'||addOnGel){
 for(const grp of GROUP[q.gender]){
 for(const row of grp[1]){
 const amount=Math.max(0,q[z].qty[row[0]]||0);
@@ -252,6 +285,7 @@ z,'rem',rem,rem==='continue'?200:400
 }
 
 for(const row of EXTRA[q.gender]){
+ if(b[0]==='deepCare'&&row[0]==='deep')continue;
 let amount=q[z].extras[row[0]]||0;
 
 if(!amount||
@@ -270,8 +304,8 @@ amount:amount*unitPrice(z,'extra',row[0],def)
 });
 }
 
-if(q[z].extras.deep){
-if(b[3]==='gel'){
+if(q[z].extras.deep||b[0]==='deepCare'||addOnGel){
+if(b[3]==='gel'||addOnGel){
 out.push({
 zone:z,
 name:'凝膠＋保養優惠',
@@ -287,6 +321,9 @@ amount:-100
 }
 }
 
+for(const item of q.extraServices){
+ if(item.name.trim()&&item.price!==''&&isValidServicePrice(item.price))out.push({zone:item.category,name:item.name.trim(),id:item.id,amount:Number(item.price)});
+}
 return out;
 }
 
@@ -340,7 +377,7 @@ function billText(){
 let x=[
 '香香村美妍製造所',
 'XIANG BEAUTY STUDIO',
-'男／女美甲施作估價',
+v16HasMix()?'美妍服務估價':'男／女美甲施作估價',
 '',
 `類別：${q.gender==='men'?'男士美甲':'女士美甲'}`,
 q.client?'客人：'+q.client:''
@@ -358,6 +395,10 @@ fmt(Math.abs(t.amount))
 ));
 }
 
+for(const z of ['lash','wax']){
+ const rows=billLines().filter(t=>t.zone===z);
+ if(rows.length)x.push('', '【'+v16Labels[z]+'】', ...rows.map(t=>t.name+'　'+fmt(t.amount)));
+}
 billLines()
 .filter(t=>t.zone==='adjust')
 .forEach(t=>x.push(
@@ -409,8 +450,7 @@ function renderGuestBill(){
 let out=
 '<div class="receipt-title">XIANG BEAUTY STUDIO</div>'+
 '<p class="receipt-sub">香香村美妍製造所 · '+
-(q.gender==='men'?'男士':'女士')+
-'美甲估價單</p>'+
+(v16HasMix()?'美妍服務估價單':(q.gender==='men'?'男士':'女士')+'美甲估價單')+'</p>'+
 (q.client?'<p>'+esc(q.client)+'</p>':'');
 
 for(const z of areaKeys()){
@@ -425,6 +465,10 @@ billLines()
 `).join('');
 }
 
+for(const z of ['lash','wax']){
+ const rows=billLines().filter(x=>x.zone===z);
+ if(rows.length)out+='<div class="softtitle">'+v16Labels[z]+'</div>'+rows.map(x=>'<div class="billrow"><span>'+esc(x.name)+'</span><strong>'+fmt(x.amount)+'</strong></div>').join('');
+}
 out+=billLines()
 .filter(x=>x.zone==='adjust')
 .map(x=>`
@@ -465,12 +509,11 @@ b=>b.classList.toggle(
 );
 
 $('areaMode').innerHTML=[
-['hand','只做手部'],
-['foot','只做足部'],
-['both','手＋足一起做']
+['hand','手部'],
+['foot','足部']
 ].map(x=>`
-<button class="choice ${q.mode===x[0]?'active':''}"
-data-mode="${x[0]}">${x[1]}</button>
+<button type="button" class="choice ${areaKeys().includes(x[0])?'active':''}"
+aria-pressed="${areaKeys().includes(x[0])}" data-mode="${x[0]}">${x[1]}</button>
 `).join('');
 
 $('styleArea').innerHTML=q.gender==='men'
@@ -506,7 +549,7 @@ data-base="${z}|${x[0]}">
 x[0]==='partial'&&basePrice(z)===0
 ?'依加購計價'
 :fmt(
-unitPrice(z,'base',x[0],x[2])+
+(x[0]==='deepCare'?v16Deep(z,x[2]):unitPrice(z,'base',x[0],x[2]))+
 (q.gender==='men'&&x[3]!=='care'
 ?STYLE.find(s=>s.id===q.style).premium
 :0)
@@ -518,6 +561,7 @@ unitPrice(z,'base',x[0],x[2])+
 ${q[z].base==='partial'
 ?'<p class="hint" style="margin-top:10px">局部造型最低施工費尚未定案，正式計價前請確認。</p>'
 :''}
+${careGelControls(z)}
 </div>
 `).join('');
 
@@ -557,8 +601,8 @@ return `
 ${Object.values(q[z].qty).reduce((a,b)=>a+b,0)} 項
 </span>
 </div>
-${b[3]==='care'
-?'<p class="hint">純保養不適用凝膠造型加購。</p>'
+${b[3]==='care'&&!careGel(z)
+?'<p class="hint">要加造型，可先在本部位的「加購光療」選底款。</p>'
 :rec+GROUP[q.gender].map(g=>{
 let k=z+':'+g[0];
 
@@ -606,7 +650,7 @@ ${fmt(x[0]==='none'
 `).join('')}
 </div>
 ${EXTRA[q.gender]
-.filter(x=>!x[0].startsWith('remove')||q[z].rem!=='none')
+.filter(x=>(!x[0].startsWith('remove')||q[z].rem!=='none')&&(q[z].base!=='deepCare'||x[0]!=='deep'))
 .map(x=>rowHTML(z,'extra',x))
 .join('')}
 </div>
@@ -671,7 +715,7 @@ ${x.zone==='hand'
 ?'手部｜'
 :x.zone==='foot'
 ?'足部｜'
-:''}
+:(v16Labels[x.zone]?v16Labels[x.zone]+'｜':'')}
 ${esc(x.name)}
 </span>
 <b>
@@ -919,26 +963,23 @@ $('saveReport').textContent=demo
 }
 
 function fillQuote(){
+if(!v16Ready())return notify('請先選服務，並填好名稱及金額。',true);
+const assigned=v16Parts().some(r=>String(r.artist).trim()||!validRate(r.rate)||Number(r.rate)!==40);
+if(assigned)return notify('這筆有逐項人員或抽成設定。現有正式回報只支援一人，不能把整筆業績歸給同一人；分項設定目前僅供試算。',true);
 clearReport();
 
 $('reportGender').value=q.gender;
 $('reportAreas').value=q.mode;
 $('reportClient').value=q.client;
 
-$('reportService').value=areaKeys()
-.map(z=>loc(z)+rowFor(z)[1])
-.join('＋');
-
-$('reportDesign').value=areaKeys()
-.map(z=>
-loc(z)+'：'+
-lines()
-.filter(x=>x.zone===z&&x.amount>=0)
-.map(x=>x.name)
-.join('、')
-)
-.join('；')+
-(q.note?'；'+q.note:'');
+const serviceNames=v16Parts().map(x=>x.name).join('＋');
+$('reportService').value=serviceNames.length<=300?serviceNames:'組合服務（請見明細）';
+$('reportDesign').value=['hand','foot','lash','wax'].map(z=>{
+  const detail=lines().filter(r=>r.zone===z);
+  if(!detail.length)return '';
+  const label=v16Labels[z]||loc(z);
+  return label+'：'+detail.map(r=>r.name+' '+(r.amount<0?'−':'')+fmt(Math.abs(r.amount))).join('、');
+}).filter(Boolean).concat(q.note?[q.note]:[]).join('；');
 
 $('reportOriginal').value=Math.max(
 0,
@@ -1598,7 +1639,7 @@ client:String(
 x.client||x.customer||''
 ).slice(0,100),
 gender:x.gender==='women'?'women':'men',
-areas:['hand','foot','both'].includes(x.areas)
+areas:['hand','foot','both','none'].includes(x.areas)
 ?x.areas
 :'hand',
 service:String(
@@ -1702,7 +1743,9 @@ return;
 }
 
 if(b.dataset.mode){
-q.mode=b.dataset.mode;
+const selected=new Set(areaKeys());
+ if(selected.has(b.dataset.mode))selected.delete(b.dataset.mode);else selected.add(b.dataset.mode);
+ q.mode=selected.size===2?'both':selected.values().next().value||'none';
 renderQuote();
 return;
 }
@@ -1728,11 +1771,14 @@ return;
 if(b.dataset.base){
 let [z,id]=b.dataset.base.split('|');
 
+const wasCare=rowFor(z)[3]==='care';
 q[z].base=id;
-
+const isCare=rowFor(z)[3]==='care';
+if(!isCare)q[z].careGel='';
+if(isCare&&!wasCare){q[z].qty={};q[z].fingers={};}
+if(id==='deepCare')q[z].extras.deep=0;
 if(id==='cat')q[z].qty.cat1=0;
 if(id==='mirror')q[z].qty.mirror1=0;
-if(id==='care')q[z].qty={};
 
 renderQuote();
 return;
@@ -2082,6 +2128,7 @@ cloud.watch({
 onSession:(u,p)=>{
 actor=u;
 profile=p;
+refreshServicePresets();
 renderSession();
 if(p)clearReport();
 },
@@ -2119,6 +2166,81 @@ err.message,
 true
 );
 }
+}
+
+const v16Labels={lash:'美睫',wax:'除毛'};
+const v16Deep=(zone,def)=>unitPrice(zone,'base','deepCare',unitPrice(zone,'extra','deep',def));
+function isValidServicePrice(v){return v!==''&&Number.isInteger(Number(v))&&Number(v)>=0&&Number(v)<=10000000}
+function validRate(v){return String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=100}
+function v16HasMix(){return q.extraServices.length>0||!areaKeys().length||areaKeys().some(z=>q[z].base==='deepCare'||careGel(z))||Object.values(q.split).some(x=>x.artist||String(x.rate)!=='40')}
+function v16Parts(){
+ const raw=lines();
+ const rows=areaKeys().map(id=>({id,name:loc(id)+'｜'+rowFor(id)[1]+(careGel(id)?'＋'+careGel(id)[1]:''),subtotal:raw.filter(x=>x.zone===id).reduce((sum,x)=>sum+x.amount,0)}));
+ for(const e of raw.filter(x=>x.id))rows.push({id:e.id,name:v16Labels[e.zone]+'｜'+e.name,subtotal:e.amount});
+ const total=finalTotal(), sum=rows.reduce((a,r)=>a+Math.max(0,r.subtotal),0);
+ let cumulative=0,paid=0;
+ return rows.map((r,i)=>{
+   cumulative+=Math.max(0,r.subtotal);
+   const through=i===rows.length-1?total:sum?Math.round(cumulative*total/sum):0;
+   const amount=through-paid;paid=through;
+   const {artist='',rate=40}=q.split[r.id]||{};
+   return {...r,artist,rate,amount,commission:validRate(rate)?Math.round(amount*Number(rate)/100):null};
+ });
+}
+
+function v16Inner(){
+ const svc=$('v16-services'), split=$('v16-split');
+ if(!svc||!split)return;
+ svc.innerHTML=`<div class="zone"><div class="zonetitle"><strong>美睫／除毛</strong></div>
+ <div class="actionrow"><button type="button" class="button outline" data-v16-add="lash">＋ 美睫</button><button type="button" class="button outline" data-v16-add="wax">＋ 除毛</button></div>
+ ${q.extraServices.map(e=>`<div class="zone"><strong>${v16Labels[e.category]}</strong><div class="splitgrid"><label>服務名稱<input data-v16-service="${e.id}|name" maxlength="80" value="${esc(e.name)}"></label><label>金額 NT$<input data-v16-service="${e.id}|price" type="number" min="0" max="10000000" step="1" inputmode="numeric" value="${esc(e.price)}"></label></div><button type="button" class="button text" data-v16-remove="${e.id}">移除此項</button></div>`).join('')}</div>`;
+ v16Split();
+}
+function v16Split(){
+ const el=$('v16-split');if(!el)return;
+ const rows=v16Parts();
+ el.innerHTML=`<div class="zone"><div class="zonetitle"><strong>分項抽成｜僅試算</strong></div><p class="hint">此處不會寫入員工業績。全單折讓依原金額比例試算；目前正式回報仍只支援一位施作者。</p>
+ ${rows.map(r=>`<div class="zone"><strong>${esc(r.name)}</strong><div class="splitgrid"><label>服務人員<input maxlength="60" data-v16-artist="${r.id}" value="${esc(r.artist)}" placeholder="輸入員工名稱"></label><label>抽成 %<input data-v16-rate="${r.id}" value="${esc(r.rate)}" type="number" min="0" max="100" step=".01" inputmode="decimal"></label></div><div class="meta" data-v16-row="${r.id}"></div></div>`).join('')}
+ <p class="meta" id="v16-commission-total"></p></div>`;
+ v16Totals();
+}
+function v16Totals(){
+ const rows=v16Parts();const ready=rows.every(r=>r.commission!==null);
+ for(const r of rows){
+ const t=document.querySelector('[data-v16-row="'+r.id+'"]');
+ if(t)t.textContent='分攤實收 '+fmt(r.amount)+'｜抽成 '+(r.commission===null?'請填 0–100%':fmt(r.commission));
+ }
+ const total=$('v16-commission-total');
+ if(total){const c=rows.reduce((a,r)=>a+(r.commission||0),0);total.textContent=ready?'抽成合計 '+fmt(c)+'｜店家分潤 '+fmt(finalTotal()-c):'請修正抽成比例';}
+}
+function v16Ready(){return (areaKeys().length>0||q.extraServices.length>0)&&q.extraServices.every(e=>e.name.trim()&&isValidServicePrice(e.price))}
+function installV16(){
+ const origRender=renderQuote,origSummary=updateSummary,origBill=renderGuestBill;
+ renderQuote=function(){origRender();v16Inner()};
+ updateSummary=function(){origSummary();v16Totals()};
+ renderGuestBill=function(){if(!v16Ready())return notify('請先選服務，並填好名稱和有效金額。',true);return origBill()};
+ document.addEventListener('input',e=>{
+ const d=e.target.dataset;
+ if(d.v16Service){
+ const [id,k]=d.v16Service.split('|'),x=q.extraServices.find(r=>r.id===id);
+ if(x){x[k]=e.target.value;updateSummary();v16Split();}
+ }else if(d.v16Artist||d.v16Rate){
+ const id=d.v16Artist||d.v16Rate;
+ q.split[id]??={artist:'',rate:40};
+ q.split[id][d.v16Artist?'artist':'rate']=e.target.value;
+ v16Totals();
+ }
+ });
+ let seq=0;
+ document.addEventListener('click',e=>{
+ const t=e.target.closest('button');if(!t)return;
+ if(t.dataset.v16Add){q.extraServices.push({id:'beauty'+(++seq),category:t.dataset.v16Add,name:'',price:''});v16Inner();updateSummary();}
+ if(t.dataset.v16Remove){
+ const id=t.dataset.v16Remove;q.extraServices=q.extraServices.filter(x=>x.id!==id);delete q.split[id];v16Inner();updateSummary();
+ }
+
+ });
+ renderQuote();
 }
 
 start();
@@ -2257,6 +2379,7 @@ start();
         .find(row=>row[0]==='care');
 
       const isPureCare=rowFor(zone)[3]==='care';
+      const selectedBasic=rowFor(zone)[0]==='care';
 
       const carePrice=unitPrice(
         zone,
@@ -2278,7 +2401,7 @@ start();
           <input
             type="checkbox"
             data-v101-care="${zone}"
-            ${isPureCare||x.extraCare?'checked':''}
+            ${selectedBasic||(!isPureCare&&x.extraCare)?'checked':''}
             ${isPureCare?'disabled':''}
             style="width:20px;height:20px;flex:none"
           >
@@ -2291,7 +2414,7 @@ start();
             <small class="meta" style="display:block">
               ${
                 isPureCare
-                ? '已選為純保養底款'
+                ? (selectedBasic?'已選基礎保養':'已選深層保養，不另加基礎保養')
                 : isGel(zone)
                 ? '可與凝膠一起做，自動折 NT$200'
                 : '選擇凝膠底款後可搭配優惠'
@@ -2301,9 +2424,7 @@ start();
         </label>
 
         <p class="hint">
-          深層保養仍在下方「卸甲與修整」加購；
-          同部位凝膠搭配基礎／深層保養，
-          最多只折 NT$200。
+          保養可單做，也能從上方「加購光療」。先選凝膠的話，則可從這裡加基礎保養，或在「卸甲與修整」加深層保養。同部位組合優惠只折一次。
         </p>
       </section>
 
@@ -2394,6 +2515,17 @@ start();
   };
 
   document.addEventListener('change',e=>{
+    const gelZone=e.target?.dataset?.careGel;
+    if(gelZone){
+      const value=e.target.value;
+      q[gelZone].careGel=value;
+      if(!value){q[gelZone].qty={};q[gelZone].fingers={};}
+      if(value==='cat')q[gelZone].qty.cat1=0;
+      if(value==='mirror')q[gelZone].qty.mirror1=0;
+      renderQuote();
+      return;
+    }
+
     const zone=e.target?.dataset?.v101Care;
 
     if(!zone)return;
@@ -3350,3 +3482,98 @@ start();
 
 
 
+
+installV16();
+const presetKey=()=> 'xiang-v16-service-presets:'+ (profile&&actor?.uid||'guest-local');
+// Historical suggestions only. Only saved, reviewed entries appear in quick-add.
+const presetHistory=[
+ ['lash','日式單根（黑／咖）100 根',1200],['lash','日式單根（黑／咖）150 根',1800],['lash','日式單根（黑／咖）200 根',2400],
+ ['lash','輕歐美（YY毛）80 束',1120],['lash','輕歐美（YY毛）100 束',1400],['lash','輕歐美（YY毛）120 束',1680],
+ ['lash','本店卸睫・續接',0],['lash','本店卸睫・不續接',200],['lash','他店卸睫・續接',200],['lash','他店卸睫・單卸',400],
+ ['wax','比基尼 V',999],['wax','巴西式全除',1399],['wax','全手',1199],['wax','手前臂',699],
+ ['wax','全腿',1699],['wax','大小腿',799],['wax','腋下',399]
+];
+function getPresets(){
+ try{const raw=JSON.parse(localStorage.getItem(presetKey())||'[]');return Array.isArray(raw)?raw:[]}catch{return []}
+}
+function savePresets(rows){
+ try{localStorage.setItem(presetKey(),JSON.stringify(rows));return true}catch{notify('這個瀏覽器不允許儲存常用項目。',true);return false}
+}
+function presetFromForm(form,id){
+ const label=form.elements.presetName.value.trim();
+ const price=form.elements.presetPrice.value;
+ const rate=form.elements.presetRate.value.trim();
+ const category=form.elements.presetCategory.value;
+ if(!label||!Object.hasOwn(v16Labels,category)||!isValidServicePrice(price)||(rate!==''&&!validRate(rate)))return null;
+ return {id,category,name:label,price:Number(price),rate:rate===''?null:Number(rate)};
+}
+function addPresetToQuote(p){
+ const id='preset-'+crypto.randomUUID();
+ q.extraServices.push({id,category:p.category,name:p.name,price:String(p.price)});
+ if(p.rate!==null)q.split[id]={artist:'',rate:p.rate};
+ v16Inner();
+ updateSummary();
+}
+let refreshServicePresets=()=>{};
+function installServicePresets(){
+ const root=$('v16-presets');
+ const form=$('preset-form');
+ if(!root||!form)return;
+ let editing='';
+ const name=form.elements.presetName, price=form.elements.presetPrice, rate=form.elements.presetRate, cat=form.elements.presetCategory;
+ const fresh=()=>{editing='';form.reset();$('preset-mode').textContent='新增常用項目';$('preset-remove').hidden=true;};
+ const loadForm=(entry,id='',message='新增常用項目')=>{
+   editing=id;
+   cat.value=entry.category;name.value=entry.name;price.value=String(entry.price);rate.value=entry.rate??'';
+   $('preset-mode').textContent=message;
+   $('preset-remove').hidden=!id;
+ };
+ const render=()=>{
+   const entries=getPresets();
+   $('preset-shortcuts').innerHTML=entries.length?Object.entries(v16Labels).map(([id, label])=>{
+     const items=entries.filter(e=>e.category===id);
+     return items.length?`<div class="preset-set"><strong>${label}</strong><div class="actionrow">${items.map(e=>`<button type="button" class="button outline" data-preset-add="${esc(e.id)}">＋ ${esc(e.name)} · ${fmt(e.price)}</button>`).join('')}</div></div>`:'';
+   }).join(''):'<p class="hint">還沒有啟用的項目。展開管理，從舊價目帶入或新增一項。</p>';
+   $('preset-saved').innerHTML='<option value="">選一項來修改</option>'+entries.map(e=>`<option value="${esc(e.id)}">${esc(v16Labels[e.category])}｜${esc(e.name)} · ${fmt(e.price)}</option>`).join('');
+ };
+ $('preset-suggestions').innerHTML='<option value="">選擇舊項目（不會自動加入）</option>'+Object.entries(v16Labels).map(([id,label])=>
+  `<optgroup label="${label}｜${id==='wax'?'舊優惠價':'舊價目'}">${presetHistory.map(([c,n,p],i)=>id===c?`<option value="${i}">${esc(n)} · ${fmt(p)}</option>`:'').join('')}</optgroup>`).join('');
+ $('preset-suggestions').addEventListener('change',e=>{
+   if(e.target.value==='')return;
+   const [category,name,price]=presetHistory[Number(e.target.value)];
+   loadForm({category,name,price},'',category==='wax'?'舊優惠價，請確認這次要用的價格':'舊美睫價目，請確認目前價格');
+   $('preset-saved').value='';
+   e.target.value='';
+ });
+ $('preset-saved').addEventListener('change',e=>{
+   const p=getPresets().find(x=>x.id===e.target.value);
+   if(p)loadForm(p,p.id,'編輯常用項目');else fresh();
+ });
+ root.addEventListener('click',e=>{
+   const target=e.target.closest('button');if(!target)return;
+   const id=target.dataset.presetAdd;
+   if(id){
+     const p=getPresets().find(x=>x.id===id);
+     if(p){addPresetToQuote(p);notify('已加入本單：'+p.name);}
+   }
+   if(target.id==='preset-new'){fresh();$('preset-saved').value='';}
+   if(target.id==='preset-remove'&&editing&&savePresets(getPresets().filter(x=>x.id!==editing))){
+     fresh();render();notify('已移出常用項目；本單不變。');
+   }
+ });
+ form.addEventListener('submit',e=>{
+   e.preventDefault();
+   const p=presetFromForm(form,editing||crypto.randomUUID());
+   if(!p)return notify('請填服務名稱、整數金額，以及 0–100% 的抽成（可留空）。',true);
+   const rows=getPresets();
+   if(rows.some(x=>x.id!==p.id&&x.category===p.category&&x.name===p.name))return notify('同類已有這個名稱；可從上方選單編輯。',true);
+   if(!editing&&rows.length>=100)return notify('最多儲存 100 個常用項目。',true);
+   if(!savePresets(editing?rows.map(x=>x.id===editing?p:x):[...rows,p]))return;
+   if(e.submitter?.value==='add')addPresetToQuote(p);
+   notify(e.submitter?.value==='add'?'已存為常用並加入本單。':'已存為常用；本單不變。');
+   render();fresh();
+ });
+ refreshServicePresets=()=>{fresh();$('preset-saved').value='';render()};
+ render();
+}
+installServicePresets();

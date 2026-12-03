@@ -374,3 +374,6 @@ body, body[data-theme="women"] {
   .services { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .navbtn { font-size: 12px; padding: 11px 12px; }
 }
+
+/* V16｜服務快捷 */
+.preset-zone{margin:18px 0}.preset-editor{padding:12px}.preset-editor form{margin-top:14px}.preset-set{margin:9px 0}.preset-set .actionrow{margin:4px 0 10px}.preset-zone [hidden]{display:none!important}

@@ -1,1 +1,1 @@
-{"name":"xiang-wallet-release","private":true,"type":"module","scripts":{"test":"node --test tests/wallet.test.mjs"},"dependencies":{"firebase-admin":"^13.10.0"}}
+{"name":"xiang-wallet-release","private":true,"type":"module","scripts":{"test":"node --test tests/wallet.test.mjs"},"dependencies":{"@google-cloud/firestore":"^7.11.6","@vercel/oidc":"^5.0.1","firebase-admin":"^13.10.0","google-auth-library":"^10.9.1"}}

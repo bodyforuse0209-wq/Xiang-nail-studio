@@ -172,7 +172,10 @@ for(const gender of Object.keys(BASE))for(const zone of ['hand','foot']){
 }
 function locPre(zone){return zone==='hand'?'手部':'足部'}
 
+function removalOnly(z){return q[z].removalOnly===true;}
+function removalPrice(z){return unitPrice(z,'rem','stop',400);}
 function rowFor(z){
+ if(removalOnly(z))return ['removalOnly','純卸甲',0,'removalOnly'];
 return BASE[q.gender][z].find(x=>x[0]===q[z].base)
 ||BASE[q.gender][z][0];
 }
@@ -225,7 +228,7 @@ return GROUP[q.gender].flatMap(g=>g[1]).find(x=>x[0]===id);
 
 function validAdd(z,row){
 const base=careGel(z)||rowFor(z);
-if(base[3]==='care')return false;
+if(base[3]==='care'||removalOnly(z))return false;
 if(row[0]==='cat1'&&base[0]==='cat')return false;
 if(row[0]==='mirror1'&&base[0]==='mirror')return false;
 return true;
@@ -235,6 +238,14 @@ function lines(){
 let out=[];
 
 for(const z of areaKeys()){
+if(removalOnly(z)){
+  out.push({zone:z,name:'純卸甲（不續作）',amount:removalPrice(z)});
+  for(const row of EXTRA[q.gender].filter(x=>x[0].startsWith('remove'))){
+    const count=Math.max(0,q[z].extras[row[0]]||0);
+    if(count)out.push({zone:z,name:row[1]+' × '+count+' '+(row[3]||'指'),amount:count*unitPrice(z,'extra',row[0],row[2])});
+  }
+  continue;
+}
 const b=rowFor(z);
 
 out.push({
@@ -517,7 +528,7 @@ $('areaMode').innerHTML=[
 aria-pressed="${areaKeys().includes(x[0])}" data-mode="${x[0]}">${x[1]}</button>
 `).join('');
 
-$('styleArea').innerHTML=q.gender==='men'
+$('styleArea').innerHTML=q.gender==='men'&&areaKeys().some(z=>!removalOnly(z))
 ?'<div class="zone">'+
 '<div class="zonetitle">'+
 '<strong>男士四大風格</strong>'+
@@ -539,9 +550,13 @@ $('serviceArea').innerHTML=areaKeys().map(z=>`
 <div class="zone">
 <div class="zonetitle">
 <strong>${loc(z)}｜基礎服務</strong>
-<span class="pill">${fmt(basePrice(z))}</span>
+<span class="pill">${fmt(removalOnly(z)?removalPrice(z):basePrice(z))}</span>
 </div>
-<div class="services">
+<button type="button" class="choice ${removalOnly(z)?'active':''}" style="width:100%;margin-bottom:12px"
+ aria-label="${loc(z)}只卸甲" aria-pressed="${removalOnly(z)}" data-removal-only="${z}">
+ ${removalOnly(z)?'✓ 只卸甲（不做甲、不保養）':'只卸甲（不做甲、不保養）'} · ${fmt(removalPrice(z))}
+</button>
+${removalOnly(z)?'<p class="hint" style="margin:0">這個部位只算卸甲。需要做甲或保養時，再按一次切回原選項。</p>':`<div class="services">
 ${BASE[q.gender][z].map(x=>`
 <button class="service ${q[z].base===x[0]?'active':''}"
 data-base="${z}|${x[0]}">
@@ -562,7 +577,7 @@ x[0]==='partial'&&basePrice(z)===0
 ${q[z].base==='partial'
 ?'<p class="hint" style="margin-top:10px">局部造型最低施工費尚未定案，正式計價前請確認。</p>'
 :''}
-${careGelControls(z)}
+${careGelControls(z)}`}
 </div>
 `).join('');
 
@@ -577,7 +592,8 @@ if(v)sectionsOpen.add(k);
 else sectionsOpen.delete(k);
 }
 
-$('addonArea').innerHTML=areaKeys().map(z=>{
+$('addonArea').closest('.card').hidden=!areaKeys().some(z=>!removalOnly(z));
+ $('addonArea').innerHTML=areaKeys().filter(z=>!removalOnly(z)).map(z=>{
 const b=rowFor(z);
 
 const rec=q.gender==='men'
@@ -633,7 +649,7 @@ $('extraArea').innerHTML=areaKeys().map(z=>`
 <div class="zonetitle">
 <strong>${loc(z)}卸甲與修整</strong>
 </div>
-<div class="removal">
+${removalOnly(z)?'<p class="hint">已選純卸甲；如需卸大型飾品或延長甲，可在下方加選。</p>':`<div class="removal">
 ${[
 ['none','不卸甲',0],
 ['continue','卸甲續作',200],
@@ -649,9 +665,9 @@ ${fmt(x[0]==='none'
 </span>
 </button>
 `).join('')}
-</div>
+</div>`}
 ${EXTRA[q.gender]
-.filter(x=>(!x[0].startsWith('remove')||q[z].rem!=='none')&&(q[z].base!=='deepCare'||x[0]!=='deep'))
+.filter(x=>removalOnly(z)?x[0].startsWith('remove'):(!x[0].startsWith('remove')||q[z].rem!=='none')&&(q[z].base!=='deepCare'||x[0]!=='deep'))
 .map(x=>rowHTML(z,'extra',x))
 .join('')}
 </div>
@@ -1758,6 +1774,16 @@ renderQuote();
 return;
 }
 
+if(b.dataset.removalOnly){
+ const z=b.dataset.removalOnly;
+ if(!areaKeys().includes(z))return;
+ const toggle=()=>document.querySelector('[data-removal-only="'+z+'"]');
+ q[z].removalOnly=!removalOnly(z);
+ renderQuote();
+ toggle()?.focus({preventScroll:true});
+ return;
+}
+
 if(b.dataset.base){
 let [z,id]=b.dataset.base.split('|');
 
@@ -2163,7 +2189,7 @@ const v16Labels={lash:'美睫',wax:'除毛'};
 const v16Deep=(zone,def)=>unitPrice(zone,'base','deepCare',unitPrice(zone,'extra','deep',def));
 function isValidServicePrice(v){return v!==''&&Number.isInteger(Number(v))&&Number(v)>=0&&Number(v)<=10000000}
 function validRate(v){return String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=100}
-function v16HasMix(){return q.extraServices.length>0||!areaKeys().length||areaKeys().some(z=>q[z].base==='deepCare'||careGel(z))||Object.values(q.split).some(x=>x.artist||String(x.rate)!=='40')}
+function v16HasMix(){return q.extraServices.length>0||!areaKeys().length||areaKeys().some(z=>removalOnly(z)||q[z].base==='deepCare'||careGel(z))||Object.values(q.split).some(x=>x.artist||String(x.rate)!=='40')}
 function v16Parts(){
  const raw=lines();
  const rows=areaKeys().map(id=>({id,name:loc(id)+'｜'+rowFor(id)[1]+(careGel(id)?'＋'+careGel(id)[1]:''),subtotal:raw.filter(x=>x.zone===id).reduce((sum,x)=>sum+x.amount,0)}));
@@ -2295,6 +2321,7 @@ start();
     const result=originalLines();
 
     for(const zone of areaKeys()){
+      if(removalOnly(zone))continue;
       const x=zoneData(zone);
 
       if(isGel(zone)&&x.extraCare){
@@ -2363,7 +2390,7 @@ start();
     const wrap=document.createElement('div');
     wrap.id='xiangV101Extras';
 
-    wrap.innerHTML=areaKeys().map(zone=>{
+    wrap.innerHTML=areaKeys().filter(zone=>!removalOnly(zone)).map(zone=>{
       const x=zoneData(zone);
 
       const careRow=BASE[q.gender][zone]
